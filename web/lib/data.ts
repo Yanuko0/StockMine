@@ -15,7 +15,7 @@ export type CondKind =
   | "ma_align" | "ma_tangle" | "range" | "change" | "new_high" | "ma_turn" | "inst_ratio" | "broker_conc"
   | "div_yield" | "net_margin" | "universe" | "market" | "unsupported"
   | "gap_break" | "box_bottom" | "support_touch" | "in_group" | "group" | "vp_box"
-  | "inst_rank" | "inst_turn" | "board_pct" | "op_ratio";
+  | "inst_rank" | "inst_turn" | "board_pct" | "op_ratio" | "limitup_ma";
 /** 條件（欄位依 kind 不同；格式與 pipeline/twstock/screener.py 一致） */
 export interface Condition {
   kind: CondKind;
@@ -28,6 +28,7 @@ export interface Condition {
   names?: string[];                                    // in_group：自訂族群名稱
   logic?: "AND" | "OR"; conditions?: Condition[];      // group：條件群組（可巢狀）
   tag_only?: boolean;                                  // group：只標示型態，不影響是否選出
+  match?: "any" | "all";                               // limitup_ma：任一條 / 全部均線都碰到
 }
 
 function must<T>(r: { data: T | null; error: { message: string } | null }): T {

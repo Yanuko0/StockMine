@@ -31,6 +31,7 @@ export function condText(c: Condition): string {
     case "mainforce": return `近 ${c.days} 日主力 ${c.op} ${c.v} 張`;
     case "ma_align": return `均線${c.dir === "bull" ? "多頭" : "空頭"}排列 ${(c.ns ?? []).join(c.dir === "bull" ? ">" : "<")}`;
     case "ma_tangle": return `均線糾結 ${(c.ns ?? []).join("/")} ≤ ${c.pct}%`;
+    case "limitup_ma": return `隔天漲停會碰到${c.match === "all" ? "全部" : "任一"}均線（${(c.ns ?? []).join("/")} 日）`;
     case "ma_turn": return `MA${c.n} ${c.dir === "flat" ? "走平" : "翻揚"}`;
     case "range": return `近 ${c.n} 日振幅 ${c.op} ${c.pct}%`;
     case "change": return `漲跌幅 ${c.op} ${c.pct}%`;

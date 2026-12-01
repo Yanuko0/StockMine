@@ -26,6 +26,7 @@ const KINDS: [CondKind, string][] = [
   ["ma_align", "均線多頭 / 空頭排列"],
   ["ma_tangle", "均線糾結"],
   ["ma_turn", "均線翻揚 / 走平"],
+  ["limitup_ma", "隔天漲停會碰到均線（現在在均線下方）"],
   ["range", "區間振幅"],
   ["change", "漲跌幅"],
   ["new_high", "創 N 日新高 / 新低"],
@@ -66,6 +67,7 @@ function defaults(kind: CondKind): Condition {
     case "range": return { kind, tf: "D", n: 60, op: "<", pct: 20 };
     case "change": return { kind, tf: "D", op: ">", pct: 7 };
     case "new_high": return { kind, tf: "D", n: 60, dir: "high" };
+    case "limitup_ma": return { kind, tf: "D", ns: [20], match: "any" };
     case "inst_ratio": return { kind, who: "foreign", days: 20, op: ">=", pct: 70 };
     case "broker_conc": return { kind, days: 10, op: ">=", pct: 5 };
     case "div_yield": return { kind, years: 5, op: ">", pct: 3 };
@@ -194,6 +196,40 @@ export function CondList({ conds, setConds, depth = 0 }: { conds: Condition[]; s
   );
 }
 
+const STD_MA = [5, 10, 20, 60, 120, 240];
+/** 隔天漲停碰均線：勾選常用均線、自己加天數、或「全部均線」 */
+function LimitUpMa({ c, set }: { c: Condition; set: (c: Condition) => void }) {
+  const ns = c.ns ?? [];
+  const [custom, setCustom] = useState("");
+  const toggle = (n: number) => {
+    const next = ns.includes(n) ? ns.filter((x) => x !== n) : [...ns, n].sort((a, b) => a - b);
+    if (next.length) set({ ...c, ns: next });
+  };
+  const add = () => {
+    const n = Math.round(Number(custom));
+    if (n >= 2 && n <= 600 && !ns.includes(n)) set({ ...c, ns: [...ns, n].sort((a, b) => a - b) });
+    setCustom("");
+  };
+  const allStd = STD_MA.every((n) => ns.includes(n));
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <span>隔天漲停會碰到</span>
+      {[...new Set([...STD_MA, ...ns])].sort((a, b) => a - b).map((n) => (
+        <button key={n} type="button" className={`chip !min-h-[28px] !py-0 !px-2 text-xs ${ns.includes(n) ? "chip-on" : ""}`}
+          onClick={() => toggle(n)} title={STD_MA.includes(n) ? "" : "自訂（再按一次移除）"}>{n}日</button>
+      ))}
+      <input className="tok tok-num" style={{ width: "calc(4ch + 22px)" }} inputMode="numeric" placeholder="自訂" value={custom}
+        onChange={(e) => setCustom(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} onBlur={add} />
+      <button type="button" className={`chip !min-h-[28px] !py-0 !px-2 text-xs ${allStd && c.match !== "all" ? "chip-on" : ""}`}
+        onClick={() => set({ ...c, ns: [...new Set([...STD_MA, ...ns])].sort((a, b) => a - b), match: "any" })}>只要碰到任一均線</button>
+      <select className="tok" value={c.match ?? "any"} onChange={(e) => set({ ...c, match: e.target.value as "any" | "all" })}>
+        <option value="any">勾選的任一條</option><option value="all">勾選的全部都碰到</option>
+      </select>
+      <span className="text-xs text-muted w-full">條件：今天收盤在均線下方，隔天漲停（收盤 ×1.1，依升降單位捨去）會碰到或穿過；結果會標「漲停碰20日線」，可以點標籤篩選。</span>
+    </span>
+  );
+}
+
 function Row({ c, set, depth = 0 }: { c: Condition; set: (c: Condition) => void; depth?: number }) {
   const tf = <TfPick v={c.tf} onChange={(x) => set({ ...c, tf: x })} />;
   switch (c.kind) {
@@ -231,6 +267,8 @@ function Row({ c, set, depth = 0 }: { c: Condition; set: (c: Condition) => void;
       return <>{tf}<span>MA</span><Num v={c.n} set={(n) => set({ ...c, n })} w="w-16" step="1" />
         <select className="tok" value={c.dir} onChange={(e) => set({ ...c, dir: e.target.value })}><option value="up">翻揚（由彎轉上）</option><option value="flat">走平</option></select>
         <span>看近</span><Num v={c.lookback} set={(lookback) => set({ ...c, lookback })} w="w-14" step="1" /><span>根</span></>;
+    case "limitup_ma":
+      return <LimitUpMa c={c} set={set} />;
     case "range":
       return <>{tf}<span>近</span><Num v={c.n} set={(n) => set({ ...c, n })} w="w-14" step="1" /><span>根振幅</span>
         <Op v={c.op} set={(op) => set({ ...c, op })} /><Num v={c.pct} set={(pct) => set({ ...c, pct })} w="w-14" /><span>%</span></>;

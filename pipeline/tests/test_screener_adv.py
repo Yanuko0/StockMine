@@ -206,3 +206,36 @@ def test_board_holdings():
             {"公司代號": "1101", "職稱": "經理人", "目前持股": "300"},
             {"公司代號": "1101", "職稱": "監察人", "目前持股": "200"}]
     assert company.board_holdings(rows) == {"1101": 1200}
+
+
+def test_limit_up_price_ticks():
+    assert sc.limit_up_price(100) == 110.0
+    assert sc.limit_up_price(9.5) == 10.45       # 10.45 落在 0.05 級距
+    assert sc.limit_up_price(47.3) == 52.0      # 52.03 → 0.1 級距捨去
+    assert sc.limit_up_price(455) == 500.0
+    assert sc.limit_up_price(950) == 1045.0     # 1045 → 5 元級距
+    assert sc.limit_up_price(47.3, etf=True) == 52.0  # ETF ≥ 50 用 0.05
+
+
+def test_limitup_touch_ma():
+    # 前 59 天 100，今天跌到 92：隔天 MA5 =（最近 4 天含今天＋隔天）/5，門檻 = 最近 4 天平均 98，漲停 101.2 會碰到
+    c = [100.0] * 59 + [92.0]
+    s = ser(c)
+    hit = dict(sc.limitup_touch(s.df["close"], [5, 20, 60]))
+    assert set(hit) == {5, 20, 60} and hit[5] == 98.0
+    assert ev({"kind": "limitup_ma", "ns": [20], "match": "any"}, {"D": s})
+    # 跌太深：漲停 88 碰不到 100
+    s2 = ser([100.0] * 59 + [80.0])
+    assert not ev({"kind": "limitup_ma", "ns": [5, 10, 20], "match": "any"}, {"D": s2})
+    # 已經在均線上方：不算
+    s3 = ser([100.0] * 59 + [105.0])
+    assert not ev({"kind": "limitup_ma", "ns": [5], "match": "any"}, {"D": s3})
+    # 只碰到短均線：any 成立、all 不成立；標示只列碰到的
+    c4 = [130.0] * 40 + [100.0] * 19 + [95.0]
+    s4 = ser(c4)
+    assert ev({"kind": "limitup_ma", "ns": [5, 60], "match": "any"}, {"D": s4})
+    assert not ev({"kind": "limitup_ma", "ns": [5, 60], "match": "all"}, {"D": s4})
+    st = {"logic": "AND", "conditions": [{"kind": "limitup_ma", "ns": [5, 60], "match": "any"}]}
+    assert sc.condition_tags(st, {"D": s4}, {}) == ["漲停碰5日線"]
+    # 資料不夠長的均線略過
+    assert sc.limitup_touch(ser([100.0, 95.0]).df["close"], [240]) == []

@@ -22,11 +22,13 @@ KD 參數：{"src": "k", "p": [60, 3, 3]}（不寫就是 9,3,3）
 密集成交箱型：vp_box（mode = inside 盤整 / bottom 箱底不破 / break_top 突破箱頂 / break_bottom 跌破箱底）
 型態條件：gap_break（跳空突破區間頂部）box_bottom（箱型底部不破）support_touch（回測支撐）
           source = auto（程式自動偵測）/ mine（策略主人自己畫的箱型、水平線）/ both
+隔天漲停碰均線：limitup_ma（ns = [5,10,20,...]，match = any 任一條 / all 全部；結果標「漲停碰20日線」）
 其他：in_group（在自訂族群裡）、group（條件群組，可巢狀，例如「① 或 ② 或 ③」；label 會標在結果上）
 tf 可用：1m 3m 5m 15m 30m 60m D W M
 """
 from __future__ import annotations
 
+import math
 import operator
 from typing import Callable
 
@@ -173,6 +175,16 @@ def eval_condition(cond: dict, tfs: dict[str, Series], chips: dict) -> bool:
             return False
         df = ser.df
         c = df["close"].astype(float)
+
+    if kind == "limitup_ma":  # 隔天漲停會碰到均線（現在在均線下方）
+        ser = tfs.get("D")
+        if ser is None or ser.df.empty:
+            return False
+        ns = [int(n) for n in cond.get("ns") or [5, 10, 20, 60, 120, 240] if int(n) >= 2]
+        hit = limitup_touch(ser.df["close"].astype(float), ns, _is_etf(chips))
+        if not ns:
+            return False
+        return len(hit) == len(ns) if cond.get("match") == "all" else bool(hit)
 
     if kind == "ma_align":  # 均線多頭 / 空頭排列，例如 10 > 20 > 60
         vals = [_last(ser.get({"src": "ma", "n": n})) for n in cond.get("ns", [10, 20, 60])]
@@ -418,6 +430,59 @@ def _vp_box(cond: dict, df: pd.DataFrame) -> bool:
     if mode == "break_bottom":
         return c[-2] >= bot > c[-1]
     return False
+
+
+def tick_size(price: float, etf: bool = False) -> float:
+    """台股升降單位（股票 / ETF 不同）。"""
+    if etf:
+        return 0.01 if price < 50 else 0.05
+    for lim, t in ((10, 0.01), (50, 0.05), (100, 0.1), (500, 0.5), (1000, 1.0)):
+        if price < lim:
+            return t
+    return 5.0
+
+
+def limit_up_price(close: float, etf: bool = False) -> float:
+    """漲停價：前一天收盤 × 1.1，依升降單位無條件捨去。"""
+    raw = close * 1.1
+    t = tick_size(raw, etf)
+    return round(math.floor(raw / t + 1e-9) * t, 2)
+
+
+def limitup_touch(close: pd.Series, ns: list[int], etf: bool = False) -> list[tuple[int, float]]:
+    """隔天如果漲停，會碰到哪幾條均線：回傳 [(n, 碰到所需價格)]。
+    隔天的 MA(n) =（最近 n-1 天收盤 + 隔天價格）/ n，隔天價格到 T = 最近 n-1 天收盤平均 時剛好等於均線，
+    所以條件是：今天收盤 < T（現在在均線下方）且 T ≤ 漲停價（漲停會碰到或穿過）。"""
+    c = close.dropna().to_numpy(dtype=float)
+    if len(c) < 2 or c[-1] <= 0:
+        return []
+    up = limit_up_price(c[-1], etf)
+    out = []
+    for n in ns:
+        if n < 2 or len(c) < n - 1:
+            continue
+        t = float(c[-(n - 1):].mean())
+        if c[-1] < t <= up + 1e-9:
+            out.append((n, t))
+    return out
+
+
+def _is_etf(chips: dict) -> bool:
+    return ((chips or {}).get("meta") or {}).get("kind") == "etf"
+
+
+def condition_tags(strategy: dict, tfs: dict[str, Series], chips: dict) -> list[str]:
+    """條件本身帶出來的標示（例如「漲停碰20日線」），顯示在選股結果上、也可以拿來篩選。"""
+    out = []
+    ser = tfs.get("D")
+    for c in iter_conditions(strategy):
+        if c.get("kind") == "limitup_ma" and ser is not None and not ser.df.empty:
+            ns = [int(n) for n in c.get("ns") or [5, 10, 20, 60, 120, 240] if int(n) >= 2]
+            for n, _ in limitup_touch(ser.df["close"].astype(float), ns, _is_etf(chips)):
+                tag = f"漲停碰{n}日線"
+                if tag not in out:
+                    out.append(tag)
+    return out
 
 
 def matched_labels(strategy: dict, tfs: dict[str, Series], chips: dict) -> list[str]:

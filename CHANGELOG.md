@@ -6,6 +6,32 @@
 
 ---
 
+## 2026-12-01　新選股條件：隔天漲停會碰到均線
+
+**改了什麼**
+- 策略編輯多了「隔天漲停會碰到均線（現在在均線下方）」：
+  - 可以勾 5 / 10 / 20 / 60 / 120 / 240 日，或在「自訂」輸入天數（例如 77）。
+  - 「只要碰到任一均線」：一鍵勾選全部常用均線。
+  - 可以選「勾選的任一條」或「勾選的全部都碰到」。
+- 選出來的股票會標「漲停碰20日線」「漲停碰60日線」，每條碰到的均線各一個標籤，結果上方可以點標籤篩選。
+- 算法：
+  - 隔天的 MA(n) = （最近 n-1 天收盤，含今天，加上隔天價格）÷ n。所以隔天價格只要到「最近 n-1 天收盤平均」，就剛好碰到均線。
+  - 條件是：今天收盤在這個價格之下，而隔天漲停價（收盤 ×1.1，依升降單位無條件捨去；ETF 用 ETF 的升降單位）大於或等於它。
+- 盤中按立即選股時，「今天收盤」用的是當下價格。
+
+**程式改了哪裡**
+- `pipeline/twstock/screener.py`：
+  - 新增條件 `limitup_ma`（`ns`、`match`）。
+  - 新增 `tick_size()`、`limit_up_price()`、`limitup_touch()`。
+  - 新增 `condition_tags()`，產生「漲停碰N日線」標籤。
+- `pipeline/twstock/cli.py`：選股結果的 tags 加上 `condition_tags`。
+- `pipeline/tests/test_screener_adv.py`：漲停價升降單位、碰均線判斷（任一 / 全部、已在均線上方、跌太深、資料不夠）。全部測試 77 個通過。
+- `web/components/StrategyEditor.tsx`：新條件的編輯介面（均線勾選、自訂天數、任一 / 全部）。
+- `web/lib/condText.ts`：條件說明文字。
+- `web/lib/data.ts`：`CondKind` 加 `limitup_ma`、`Condition` 加 `match`。
+
+---
+
 ## 2026-11-26　Supabase 流量用完（exceed_egress_quota）：大表改讀 GitHub 快取
 
 **改了什麼**

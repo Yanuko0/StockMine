@@ -635,7 +635,7 @@ def job_screen(d: date, only: list[str] | None = None, live: dict | None = None,
                                 "chg_pct": chg, "volume": int(last["volume"] or 0),  # 張
                                 "industry": (m["industry"] if m is not None and pd.notna(m["industry"]) else None),
                                 "mcap": mcap,  # 市值（億）
-                                "tags": screener.matched_labels(s, tfs, chips)})
+                                "tags": screener.matched_labels(s, tfs, chips) + screener.condition_tags(s, tfs, chips)})
 
     if prefilter:
         return {h["code"] for lst in hits.values() for h in lst}
