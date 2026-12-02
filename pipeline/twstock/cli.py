@@ -557,13 +557,16 @@ def job_screen(d: date, only: list[str] | None = None, live: dict | None = None,
 
     codes = [c for c, g in daily_g.items() if g["date"].iloc[-1] == d and meta["kind"].get(c) != "index"]
     minute_raw = {}
+    minute_warn = ""
     if tfs_needed & MINUTE_TFS:
         cand = (live or {}).get("candidates")
         mcodes = codes if cand is None else [c for c in codes if c in cand]
         minute_raw = {c: v for c, v in load_minute_files(mcodes).items() if v}  # 只算真的有檔案的
         if not minute_raw and not (live or {}).get("m1") and cand is None:
-            raise RuntimeError("策略用到分K，但一檔分K 檔案都讀不到（請檢查 SUPABASE_URL / SUPABASE_SERVICE_KEY，"
-                               "或分K 還沒抓過）")
+            # 以前這裡直接報錯，所有策略（連沒用到分K 的）都沒有結果；現在照樣選股，分K 條件這次都不成立
+            minute_warn = ("⚠ 策略用到分K，但一檔分K 檔案都讀不到（GitHub 分K 快取不見、Supabase 檔案儲存也沒有："
+                           "請看「全市場 1分K」步驟有沒有成功），分K 條件這次都不成立")
+            print(f"[screen] {minute_warn}")
 
     m_stat = {"codes": 0, "last": None}
     hits: dict[int, list] = {i: [] for i in range(len(strategies))}
@@ -688,6 +691,8 @@ def job_screen(d: date, only: list[str] | None = None, live: dict | None = None,
     msg = "；".join(f"{len(hits[i])} 檔" for i, s in enumerate(strategies.itertuples()))
     if tfs_needed & MINUTE_TFS:  # 排程紀錄裡看得到分K 有沒有讀到、讀到哪一天
         msg += f"；分K 讀到 {m_stat['codes']} 檔、最新 {m_stat['last'] or '無'}"
+        if minute_warn:
+            msg += f"；{minute_warn}"
     return f"{len(strategies)} 個策略（{msg}）" + (_run_tranche(d) + _more_financials(d, 1800) if full else "")
 
 
